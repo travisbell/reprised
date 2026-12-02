@@ -17,9 +17,15 @@ module Reprised
     private_constant :NO_PARAMS
 
     # Stops processing and responds with +response+: a status, a body, [status, body], [status, headers, body], or
-    # anything that responds to #each.
+    # anything that responds to #each. In a `format: :json` route, a Hash or an Array body is encoded.
     def halt(*response)
-      response = response.first if response.length == 1
+      if response.length == 1
+        response = response.first
+        response = json_halt_value(response) if @route&.json?
+      elsif @route&.json? && ((body = response.last).is_a?(Hash) || body.is_a?(Array))
+        # The Array of halt's own arguments, so its body is replaced where it is.
+        response[-1] = encode_json(body)
+      end
       throw(:halt, response)
     end
 
@@ -206,6 +212,33 @@ module Reprised
       raise ArgumentError, "#{encoder} does not respond to #generate nor #encode" unless encoder.is_a?(Symbol)
 
       object.__send__(encoder)
+    end
+
+    # What a `format: :json` route halts with as one argument, its Hash or Array body encoded. An Array with a status
+    # first is [status, body] or [status, headers, body] (copied, since it's the caller's), so an Array body needs its
+    # status: `halt 200, [5, 7]`.
+    private def json_halt_value(value)
+      if value.is_a?(Array) && value.first.is_a?(Integer)
+        body = value.last
+        return value unless value.size > 1 && (body.is_a?(Hash) || body.is_a?(Array))
+
+        [*value[0...-1], encode_json(body)]
+      elsif value.is_a?(Hash) || value.is_a?(Array)
+        encode_json(value)
+      else
+        value
+      end
+    end
+
+    # +object+ encoded with the json_encoder setting, without setting the content type: a `format: :json` route's
+    # provides: set it when the route matched.
+    private def encode_json(object)
+      encoder = settings.json_encoder
+      return object.__send__(encoder) if encoder.is_a?(Symbol)
+      return encoder.generate(object) if encoder.respond_to?(:generate)
+      return encoder.encode(object) if encoder.respond_to?(:encode)
+
+      raise ArgumentError, "#{encoder} does not respond to #generate nor #encode"
     end
 
     def informational? = status.between?(100, 199)

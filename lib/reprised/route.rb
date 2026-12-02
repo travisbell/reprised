@@ -1,16 +1,23 @@
 # frozen_string_literal: true
 
 module Reprised
+  # The formats a route can answer in (its `format:` option).
+  ROUTE_FORMATS = [:json].freeze
+
   # A route as defined: what it matches, its options (compiled into +conditions+ when the app is finalized), the
   # method its block compiled to, and its timeout in seconds, if any. +owner+ is the App or Controller that defined it.
   # +head+ is whether it also answers HEAD, as a GET route defined with `get` does (and one defined with `route` doesn't,
   # as in Sinatra::MultiRoute). +csrf+ is its `csrf:` option (Reprised::CSRF): false to skip the cross-origin check,
   # :token to need a CSRF token too, or nil. +websocket+ is whether it's a `websocket` route, whose upgrade the
   # cross-origin check covers too, whatever the csrf setting. +guards+ are the options naming a guard (DSL#guard),
-  # compiled when the app is finalized: they run once the route has matched and its filters have run.
+  # compiled when the app is finalized: they run once the route has matched and its filters have run. +format+ is
+  # its `format:` option: :json for a route that answers JSON, encoding what it returns and halts with, or nil.
   Route = Data.define(
-    :verb, :path, :options, :conditions, :guards, :action, :timeout, :owner, :source_location, :head, :csrf, :websocket
+    :verb, :path, :options, :conditions, :guards, :action, :timeout, :owner, :source_location, :head, :csrf, :websocket,
+    :format
   ) do
+    def json? = format == :json
+
     def to_s = "#{verb} #{pattern}"
 
     # The path as written: a pattern ("/movie/:id"), a regexp's source, or an Array's patterns joined with " | ".

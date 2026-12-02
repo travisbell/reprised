@@ -149,9 +149,11 @@ module Reprised
           catch(:pass) do
             route.guards.each { it.run(scope) } unless route.guards.empty?
             if route.timeout
-              route_eval { RouteTimeout.run(route, route.timeout) { run_action(route.action, route_params) } }
+              route_eval do
+                json_body(route, RouteTimeout.run(route, route.timeout) { run_action(route.action, route_params) })
+              end
             else
-              route_eval { run_action(route.action, route_params) }
+              route_eval { json_body(route, run_action(route.action, route_params)) }
             end
           end
         end
@@ -385,6 +387,13 @@ module Reprised
 
     def route_eval = throw(:halt, yield)
 
+    # What a `format: :json` route returned: a Hash or an Array encoded (an Array is data, never a [status, body]
+    # response), anything else as it is. Its provides: set the content type when it matched. (Helpers#halt encodes what
+    # it halts with.)
+    def json_body(route, value)
+      route.json? && (value.is_a?(Hash) || value.is_a?(Array)) ? scope.__send__(:encode_json, value) : value
+    end
+
     # Runs the block, catching `halt`, and applies what it returns to the response, as Sinatra does.
     def invoke(&)
       result = catch(:halt, &)
@@ -418,7 +427,8 @@ module Reprised
       end
 
       if (result = error_block!(boom.class, boom) || error_block!(scope.status, boom))
-        return result
+        # A JSON route's error handler's Hash or Array, encoded, with the content type set again for it.
+        return @route&.json? && (result.is_a?(Hash) || result.is_a?(Array)) ? scope.json(result) : result
       end
 
       if scope.not_found? || scope.bad_request?

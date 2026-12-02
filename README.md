@@ -135,7 +135,8 @@ get("/files/*.*") { |path, extension| ... }
 each path, if you pass an Array). As with sinatra-contrib's MultiRoute, its GET route doesn't answer HEAD unless you
 list `:head` too.
 
-**Route options** are conditions and guards (below), plus `timeout:` (see [Async and Falcon](#async-and-falcon)):
+**Route options** are conditions and guards (below), plus `timeout:` (see [Async and Falcon](#async-and-falcon)) and
+`format: :json` (see [Responses](#responses)):
 
 ```ruby
 get "/movie/:id", provides: :json, timeout: 5 do ... end
@@ -241,6 +242,23 @@ ends early.
 | `[status, body]` | both |
 | `[status, headers, body]` | all three |
 | anything with `#each` | the body, streamed from `#each` |
+
+**JSON routes:** `format: :json` makes a route answer JSON. It matches as `provides: :json` does (so it can't take
+`provides:` too), and encodes what it returns and halts with (the `json_encoder` setting):
+
+```ruby
+get "/healthcheck", format: :json do
+  halt 503, { success: false } unless healthy?
+
+  { success: true }
+end
+```
+
+A Hash or an Array it returns is encoded, and an Array is data, never `[status, body]`, so `[5, 7]` is a list of ids.
+`halt` takes the status first, as always (`halt 503, { success: false }`), so an Array it halts with needs one:
+`halt 200, [5, 7]`. Anything else is as in any route: a String is sent as it is (already encoded), an Integer is the
+status. What its error handlers answer with is encoded too. `route_defaults format: :json` makes every route in a
+controller a JSON route. (JSON is the only format so far.)
 
 **Helpers**, in routes, filters, error handlers, and templates:
 

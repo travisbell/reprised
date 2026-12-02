@@ -414,10 +414,23 @@ module Reprised
       csrf = options.delete(:csrf)
       raise ArgumentError, "csrf: takes false or :token, not #{csrf.inspect}" unless CSRF::ROUTE_OPTIONS.include?(csrf)
 
+      format = options.delete(:format)
+      format = format.to_sym if format.is_a?(String)
+      unless format.nil? || ROUTE_FORMATS.include?(format)
+        raise ArgumentError, "format: takes #{ROUTE_FORMATS.map(&:inspect).join(", ")}, not #{format.inspect}"
+      end
+      if format
+        if options.key?(:provides)
+          raise ArgumentError, "#{verb} #{path}: format: #{format.inspect} provides it, so it can't take provides: too"
+        end
+
+        options[:provides] = format
+      end
+
       route = Route.new(
         verb:, path:, options: options.empty? ? NO_OPTIONS : options.freeze, conditions: take_pending_conditions,
         guards: NO_GUARDS, action: compile_method("#{verb} #{path}", block), timeout:, owner: self, source_location:,
-        head:, csrf:, websocket:
+        head:, csrf:, websocket:, format:
       )
       definitions(:routes) << route
       route
