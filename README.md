@@ -40,6 +40,7 @@ WebSockets, ActionView forms, and Phlex components. `bundle exec rake demos` run
 - [Installing](#installing)
 - [Routes](#routes)
 - [Conditions](#conditions)
+- [Guards](#guards)
 - [Params](#params)
 - [Responses](#responses)
 - [Filters](#filters)
@@ -134,10 +135,22 @@ get("/files/*.*") { |path, extension| ... }
 each path, if you pass an Array). As with sinatra-contrib's MultiRoute, its GET route doesn't answer HEAD unless you
 list `:head` too.
 
-**Route options** are conditions (below), plus `timeout:` (see [Async and Falcon](#async-and-falcon)):
+**Route options** are conditions and guards (below), plus `timeout:` (see [Async and Falcon](#async-and-falcon)):
 
 ```ruby
 get "/movie/:id", provides: :json, timeout: 5 do ... end
+```
+
+`route_defaults` gives every route a class defines the same options, unless a route gives its own. It comes before the
+routes:
+
+```ruby
+class SettingsController < Reprised::Controller
+  route_defaults privilege: :user
+
+  get "/settings/profile" do ... end
+  get "/settings/api/stats", privilege: :moderator do ... end
+end
 ```
 
 **Moving on:** `pass` gives up on the current route and tries the next one that matches. `pass { "fallback" }` answers
@@ -174,6 +187,28 @@ get "/admin", admin: 2 do ... end
 Sinatra-style condition methods work too: a class method that calls `condition { ... }`, used as a route option. So
 does an anonymous `condition { ... }` just before a route, which applies to that route. An unknown option raises when
 the app is finalized.
+
+## Guards
+
+A guard is a route option that turns a request away rather than choosing another route: who may use a page, say. It
+runs once the route has matched and the before filters have run, right before the route's body, so it sees what the
+filters set (the signed-in user). It turns the request away by raising or halting, and what it returns is ignored:
+
+```ruby
+guard(:privilege, values: [:user, :admin]) { |level| halt 401 unless current_user&.at_least?(level) }
+
+get "/movie/new", privilege: :user do ... end
+```
+
+A condition couldn't do this: it runs while routes are matched, before any filter, and failing one only moves on to
+the next route. A before filter can't either, since filters run once per request, and a guard runs for each route the
+request reaches, so a route that's passed to (`pass`) checks its own.
+
+A route's guards run in the order they were defined, whatever order the route (or `route_defaults`) gives them in, so
+the app decides which comes first: define a guard that hides a page (404) before one that asks for a login (401).
+
+`values:` lists what the option takes: any other value raises when the app is finalized. An app's guards can be used by
+its controllers' routes; a filter can't take one.
 
 ## Params
 

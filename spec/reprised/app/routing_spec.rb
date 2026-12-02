@@ -269,6 +269,47 @@ RSpec.describe "Routing" do
     expect { app.finalize! }.to raise_error(ArgumentError, /unknown route option :nope/)
   end
 
+  describe "route_defaults" do
+    it "gives every route the class defines its options, unless the route gives its own" do
+      settings = Class.new(Reprised::Controller) do
+        route_defaults level: 1
+        get("/settings") { "settings" }
+        get("/settings/api", level: 2) { "api" }
+      end
+      mock_app do
+        condition(:level) { |minimum| params[:level].to_i >= minimum }
+        mount settings
+        get("/*") { "anonymous" }
+      end
+
+      get "/settings?level=1"
+      expect(body).to eq("settings")
+      get "/settings/api?level=1"
+      expect(body).to eq("anonymous")
+      get "/settings"
+      expect(body).to eq("anonymous")
+      expect(app.routes.first.options).to eq(level: 1)
+    end
+
+    it "takes route options Reprised handles itself" do
+      mock_app do
+        route_defaults csrf: false
+        post("/callback") { "posted" }
+      end
+
+      expect(app.routes.first.csrf).to be(false)
+    end
+
+    it "must come before the routes" do
+      expect do
+        mock_app do
+          get("/") { "" }
+          route_defaults level: 1
+        end
+      end.to raise_error(ArgumentError, /route_defaults must come before the routes/)
+    end
+  end
+
   it "closes definitions once finalized" do
     mock_app { get("/") { "" } }
     get "/"

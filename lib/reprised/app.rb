@@ -229,8 +229,8 @@ module Reprised
 
       def compile_target = helpers_module
 
-      # The app's routes or filters of +kind+, mounted controllers' in their place, with options compiled into
-      # conditions.
+      # The app's routes or filters of +kind+, mounted controllers' in their place, with options compiled into guards
+      # (a route's) and conditions.
       def compiled(kind)
         definitions = definitions(kind).flat_map do |definition|
           next definition unless definition.is_a?(Mount)
@@ -238,11 +238,18 @@ module Reprised
           definition.controller.definitions(kind)
         end
         definitions.map do |definition|
-          options = definition.owner.compile_conditions(definition.options, self)
+          options = definition.options
           # With no options to compile, the definition is its own compiled form.
           next definition if options.empty?
 
-          definition.with(conditions: (options + definition.conditions).freeze)
+          changes = {}
+          if definition.is_a?(Route)
+            guards, options = definition.owner.compile_guards(options, self, definition)
+            changes[:guards] = guards unless guards.empty?
+          end
+          conditions = definition.owner.compile_conditions(options, self)
+          changes[:conditions] = (conditions + definition.conditions).freeze unless conditions.empty?
+          changes.empty? ? definition : definition.with(**changes)
         end
       end
 

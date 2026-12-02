@@ -10,8 +10,9 @@ module Reprised
   #
   # App.ractorize! finalizes the app, then:
   #
-  # - compiles its routes', filters', error handlers', and conditions' blocks again from shareable copies. A block may
-  #   use the local variables around it only if their values are frozen (shareable), and may not assign to them.
+  # - compiles its routes', filters', error handlers', conditions', and guards' blocks again from shareable copies. A
+  #   block may use the local variables around it only if their values are frozen (shareable), and may not assign to
+  #   them.
   # - freezes each setting's current value, and redefines its reader to return it.
   # - keeps the caches Reprised fills while it serves requests (content types, error handlers, Accept headers,
   #   templates) per Ractor.
@@ -98,6 +99,8 @@ module Reprised
           definitions&.each_key { |kind| definitions[kind] = definitions[kind].map { recompile_definition(it) } }
           conditions = owner.instance_variable_get(:@conditions)
           conditions&.each_key { |name| conditions[name] = shareable(conditions[name]) }
+          guards = owner.instance_variable_get(:@guards)
+          guards&.each_key { |name| guards[name] = guards[name].with(check: shareable(guards[name].check)) }
         end
         app.instance_variable_set(:@routes, routes)
         app.instance_variable_set(:@filters, filters)
@@ -119,6 +122,9 @@ module Reprised
         changes[:action] = shareable(definition.action) if definition.respond_to?(:action)
         if definition.respond_to?(:conditions)
           changes[:conditions] = definition.conditions.map { it.with(check: shareable(it.check)) }.freeze
+        end
+        if definition.respond_to?(:guards) && !definition.guards.empty?
+          changes[:guards] = definition.guards.map { it.with(check: shareable(it.check)) }.freeze
         end
         definition.with(**changes)
       end

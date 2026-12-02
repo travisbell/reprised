@@ -11,6 +11,7 @@ module Reprised
     # A route's or filter's options when it has none, shared rather than an empty Hash each.
     NO_OPTIONS = {}.freeze
     NO_CONDITIONS = [].freeze
+    NO_GUARDS = [].freeze
 
     # Sinatra settings Reprised doesn't act on: each belongs in config.ru middleware or is gone. Setting one warns.
     IGNORED_SETTINGS = [
@@ -22,11 +23,16 @@ module Reprised
     # The blocks compiled methods were defined from, by method (held only as long as the method is).
     def self.compiled_blocks = @compiled_blocks ||= ObjectSpace::WeakKeyMap.new
 
+    # Where the next guard defined comes in the order guards run, across every app and controller.
+    def self.next_guard_position = @guard_position = (@guard_position || 0) + 1
+
     def self.extended(base)
       base.instance_variable_set(:@definitions, { routes: [], before: [], after: [] })
       base.instance_variable_set(:@errors, {})
       base.instance_variable_set(:@conditions, {})
       base.instance_variable_set(:@pending_conditions, [])
+      base.instance_variable_set(:@guards, {})
+      base.instance_variable_set(:@route_defaults, NO_OPTIONS)
       base.instance_variable_set(:@middleware, [])
       base.instance_variable_set(:@extensions, [])
     end
@@ -49,6 +55,17 @@ module Reprised
     # route doesn't answer HEAD: list :head for that.
     def route(*verbs, paths, **options, &block)
       verbs.each { |verb| Array(paths).each { |path| add_route(verb.to_s.upcase, path, options, block) } }
+    end
+
+    # Options every route defined here takes, unless the route gives its own: `route_defaults privilege: :user` in a
+    # controller whose pages all need an account. It comes before the routes, so none are defined without them.
+    def route_defaults(**options)
+      ensure_definable!
+      if definitions(:routes).any?(Route)
+        raise ArgumentError, "route_defaults must come before the routes it applies to (#{self})"
+      end
+
+      @route_defaults = @route_defaults.merge(options).freeze
     end
 
     # The routes defined here, in order. (An app's `routes` is its whole table, mounted controllers' included.)
@@ -129,6 +146,26 @@ module Reprised
       else
         @pending_conditions << Condition.new(name: nil, check: compile_method("condition", block), args: [].freeze)
       end
+    end
+
+    # -- Guards ---------------------------------------------------------------------------------------------------
+
+    # Defines a route option checked once the route has matched and the request's before filters have run, right
+    # before the route's body: `guard(:privilege) { |level| halt 401 unless current_user&.level.to_i >= level }` makes
+    # `get "/x", privilege: 2` turn away anyone below level 2. The block runs in the request's scope, and turns the
+    # request away by raising or halting; what it returns is ignored. Unlike a condition, it doesn't decide which route
+    # answers, so it sees what filters set, and it runs for each route the request reaches, one passed to included.
+    # +values+, if given, are the values the option takes: any other raises when the app is finalized. A route's
+    # guards run in the order they were defined, whatever order the route gives them in, so the app decides which
+    # comes first (a hidden page's 404 before a 401). An app's guards can be used by its controllers' routes.
+    def guard(name, values: nil, &block)
+      ensure_definable!
+      raise ArgumentError, "guard #{name} needs a block" unless block
+
+      name = name.to_sym
+      @guards[name] = GuardDefinition.new(
+        check: compile_method("guard #{name}", block), values: values&.dup&.freeze, position: DSL.next_guard_position
+      )
     end
 
     # -- Settings -------------------------------------------------------------------------------------------------
@@ -307,7 +344,9 @@ module Reprised
     def compile_conditions(options, app)
       options.filter_map do |name, args|
         args = Array(args)
-        if name == :provides
+        if find_guard(name) || app.find_guard(name)
+          raise ArgumentError, "#{name}: is a guard, which only a route can take (#{self})"
+        elsif name == :provides
           Condition.new(name:, check: Controller.instance_method(:provides?), args: [args.flat_map { Negotiation.mime_types(it) }.freeze].freeze)
         elsif (method = find_condition(name) || app.find_condition(name))
           Condition.new(name:, check: method, args: args.freeze)
@@ -321,12 +360,44 @@ module Reprised
       end.flatten.freeze
     end
 
+    # Splits a route's options into its guards, compiled and in the order they were defined, and the options left,
+    # which are its conditions. Looks for guards in this class and then in +app+, as compile_conditions does. Called
+    # when the app is finalized.
+    def compile_guards(options, app, route)
+      definitions = options.each_key.filter_map do |name|
+        definition = find_guard(name) || app.find_guard(name)
+        [name, definition] if definition
+      end
+      return [NO_GUARDS, options] if definitions.empty?
+
+      guards = definitions.sort_by { |_, definition| definition.position }.map do |name, definition|
+        value = options[name]
+        if definition.values && !definition.values.include?(value)
+          raise ArgumentError,
+            "#{name}: takes one of #{definition.values.map(&:inspect).join(", ")}, not #{value.inspect} (#{route})"
+        end
+
+        Guard.new(name:, check: definition.check, args: [value].freeze)
+      end
+
+      [guards.freeze, options.except(*definitions.map(&:first))]
+    end
+
     def take_pending_conditions = @pending_conditions.empty? ? NO_CONDITIONS : @pending_conditions.slice!(0..).freeze
 
     def find_condition(name)
       ancestors.each do |ancestor|
         conditions = ancestor.instance_variable_get(:@conditions) if ancestor.is_a?(Class)
         return conditions[name] if conditions&.key?(name)
+      end
+      nil
+    end
+
+    # The GuardDefinition for +name+, from this class or the nearest ancestor that defines it, or nil.
+    def find_guard(name)
+      ancestors.each do |ancestor|
+        guards = ancestor.instance_variable_get(:@guards) if ancestor.is_a?(Class)
+        return guards[name] if guards&.key?(name)
       end
       nil
     end
@@ -338,14 +409,15 @@ module Reprised
       ensure_definable!
       raise ArgumentError, "#{verb} #{path} needs a block" unless block
 
-      options = options.dup
+      options = @route_defaults.merge(options)
       timeout = options.delete(:timeout)
       csrf = options.delete(:csrf)
       raise ArgumentError, "csrf: takes false or :token, not #{csrf.inspect}" unless CSRF::ROUTE_OPTIONS.include?(csrf)
 
       route = Route.new(
         verb:, path:, options: options.empty? ? NO_OPTIONS : options.freeze, conditions: take_pending_conditions,
-        action: compile_method("#{verb} #{path}", block), timeout:, owner: self, source_location:, head:, csrf:, websocket:
+        guards: NO_GUARDS, action: compile_method("#{verb} #{path}", block), timeout:, owner: self, source_location:,
+        head:, csrf:, websocket:
       )
       definitions(:routes) << route
       route

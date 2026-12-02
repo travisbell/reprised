@@ -6,9 +6,10 @@ module Reprised
   # +head+ is whether it also answers HEAD, as a GET route defined with `get` does (and one defined with `route` doesn't,
   # as in Sinatra::MultiRoute). +csrf+ is its `csrf:` option (Reprised::CSRF): false to skip the cross-origin check,
   # :token to need a CSRF token too, or nil. +websocket+ is whether it's a `websocket` route, whose upgrade the
-  # cross-origin check covers too, whatever the csrf setting.
+  # cross-origin check covers too, whatever the csrf setting. +guards+ are the options naming a guard (DSL#guard),
+  # compiled when the app is finalized: they run once the route has matched and its filters have run.
   Route = Data.define(
-    :verb, :path, :options, :conditions, :action, :timeout, :owner, :source_location, :head, :csrf, :websocket
+    :verb, :path, :options, :conditions, :guards, :action, :timeout, :owner, :source_location, :head, :csrf, :websocket
   ) do
     def to_s = "#{verb} #{pattern}"
 
@@ -46,8 +47,19 @@ module Reprised
     def met?(scope) = Action.call(check, scope, args) != false
   end
 
-  # Calls a compiled route, filter, condition, or error handler block on a scope, passing +values+ as block arguments
-  # if the block takes any (as Sinatra does with captures).
+  # A guard a route has: a compiled method and the arguments it was given (`privilege: :admin` gives the privilege
+  # guard :admin), passed only if its block takes any. It turns a request away by raising or halting; what it returns
+  # is ignored.
+  Guard = Data.define(:name, :check, :args) do
+    def run(scope) = Action.call(check, scope, args)
+  end
+
+  # A guard as an app or controller defines it (DSL#guard): its compiled method, the values its option takes (nil for
+  # any), and its place in the order guards run.
+  GuardDefinition = Data.define(:check, :values, :position)
+
+  # Calls a compiled route, filter, condition, guard, or error handler block on a scope, passing +values+ as block
+  # arguments if the block takes any (as Sinatra does with captures).
   module Action
     def self.call(action, scope, values) = action.arity.zero? ? action.bind_call(scope) : action.bind_call(scope, *values)
   end

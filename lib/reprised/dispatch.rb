@@ -13,8 +13,9 @@ module Reprised
   # 3. Before filters run once, in the matched route's scope, right before its body: the app's, plus the matched
   #    controller's own, in definition order. If no route matches, the app's run anyway (in the app's scope), and the
   #    request is a 404.
-  # 4. The route's body runs. `pass` moves on to the next matching route, `halt` stops with a response. A route in
-  #    another controller runs that controller's before filters first, so `pass` can't skip a controller's filters.
+  # 4. The route's guards run, then its body. `pass` moves on to the next matching route, `halt` stops with a response.
+  #    A route in another controller runs that controller's before filters first, so `pass` can't skip a controller's
+  #    filters.
   # 5. After filters run, whatever happened: the app's, and those of each controller whose before filters ran.
   #
   # Exceptions go to error handlers by class, then by status: the matched controller's first, then the app's. A
@@ -146,6 +147,7 @@ module Reprised
           # Sinatra sets it as the route's body starts, so it's unset for a request a before filter turned away.
           env["sinatra.route"] = route.to_s if @runtime.sinatra_env
           catch(:pass) do
+            route.guards.each { it.run(scope) } unless route.guards.empty?
             if route.timeout
               route_eval { RouteTimeout.run(route, route.timeout) { run_action(route.action, route_params) } }
             else

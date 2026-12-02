@@ -87,6 +87,7 @@ RSpec.describe "Reprised::App.ractorize!" do
       set :precompile_templates, true
       helpers { def shout(text) = text.upcase }
       condition(:admin) { |level| params["level"].to_i >= level }
+      guard(:staff) { |level| halt 403, "staff only" if params["level"].to_i < level }
 
       before("/admin/*") { halt 401, "no" }
       get("/") { "hello" }
@@ -105,6 +106,7 @@ RSpec.describe "Reprised::App.ractorize!" do
       end
       get("/accept", provides: :json) { "json!" }
       get("/secret", admin: 2) { "secret" }
+      get("/staff", staff: 2) { "staff" }
       post("/form") { "posted #{params["name"]}" }
       error(ArgumentError) { "handled #{env["reprised.error"].message}" }
       not_found { "nothing here" }
@@ -117,6 +119,7 @@ RSpec.describe "Reprised::App.ractorize!" do
       ["/"], ["/movie/550?x=1"], ["/files/a%20b/c.txt"], ["/json"], ["/redirect"], ["/admin/x"], ["/page"],
       ["/movie_page"], ["/inline"], ["/boom"], ["/nope"], ["/cookie", { "HTTP_COOKIE" => "b=2" }],
       ["/accept", { "HTTP_ACCEPT" => "application/json" }], ["/secret?level=3"], ["/secret?level=1"],
+      ["/staff?level=2"], ["/staff"],
       ["/form", { method: "POST", params: { name: "Tyler" } }], ["/movies/7"], ["/", { method: "HEAD" }]
     ]
   end
@@ -128,7 +131,8 @@ RSpec.describe "Reprised::App.ractorize!" do
       [200, "application/json", %({"ok":true,"list":[1,2]})], [302, html, ""], [401, html, "no"],
       [200, html, "<h1>Fight Club</h1>\n"], [200, html, "<p>Fight Club (1999)</p>\n"], [200, html, "<b>2</b>"],
       [500, html, "handled boom"], [404, html, "nothing here"], [200, html, "2"], [200, "application/json", "json!"],
-      [200, html, "secret"], [404, html, "nothing here"], [200, html, "posted Tyler"], [200, html, "controller 7 X"],
+      [200, html, "secret"], [404, html, "nothing here"], [200, html, "staff"], [403, html, "staff only"],
+      [200, html, "posted Tyler"], [200, html, "controller 7 X"],
       [200, html, ""]
     ]
   end
