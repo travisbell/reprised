@@ -134,9 +134,10 @@ module Reprised
 
     # -- Conditions -----------------------------------------------------------------------------------------------
 
-    # With a name, defines a route option: `condition(:admin) { |level| current_user.level >= level }` makes
-    # `get "/x", admin: 2` match only when the block doesn't return false. The block runs in the request's scope. An
-    # app's conditions can be used by its controllers' routes.
+    # With a name, defines a route option: `condition(:numeric_id) { |_| params[:id].match?(/\A\d+\z/) }` makes
+    # `get "/movie/:id", numeric_id: true` match only when the block doesn't return false, so another route can answer
+    # /movie/top-rated. The block runs in the request's scope. An app's conditions can be used by its controllers'
+    # routes. (To turn a request away rather than choose a route, define a guard.)
     #
     # Without a name, adds the block as a condition of the next route defined, as Sinatra's `condition` does. This
     # is how Sinatra-style condition methods work: a class method calling `condition { ... }`, used as a route option.

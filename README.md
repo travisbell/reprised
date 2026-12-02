@@ -178,13 +178,17 @@ It follows Sinatra's negotiation exactly, except that `Accept` entries of equal 
 before filter sets a content type, a `provides:` route must include it.
 
 **Named conditions** take the option's value as arguments, and run in the request's scope. A condition fails only by
-returning `false`:
+returning `false`, which moves on to the next route, so conditions choose which route answers:
 
 ```ruby
-condition(:admin) { |level| current_user&.level.to_i >= level }
+condition(:numeric_id) { |_| params[:id].match?(/\A\d+\z/) }
 
-get "/admin", admin: 2 do ... end
+get "/movie/:id", numeric_id: true do ... end # /movie/550
+get "/movie/:id" do ... end                   # /movie/top-rated
 ```
+
+To turn a request away (who may use a page), use a [guard](#guards) instead: a failed condition falls through to the
+next route, or to a 404.
 
 Sinatra-style condition methods work too: a class method that calls `condition { ... }`, used as a route option. So
 does an anonymous `condition { ... }` just before a route, which applies to that route. An unknown option raises when
@@ -322,9 +326,12 @@ filter with a pattern runs only when the path matches it, and its pattern's para
 
 ```ruby
 before { @user = current_user }
-before("/admin/*") { halt 401 unless @user&.admin? }
+before("/movie/:id/*") { @movie = Movie.find(params[:id]) }
 after { headers "x-served-by" => "reprised" }
 ```
+
+Check who may use a page with a [guard](#guards) rather than a filter: a guard runs for each route a request reaches,
+one passed to included, and a filter's pattern can miss a route it means to cover (`/admin/*` doesn't match `/admin`).
 
 Routing happens first, then filters, in definition order. A before filter can read `route`, and can add params for the
 route to use. When no route matches, the app's own filters still run (so error pages get what they set up), and the
