@@ -362,13 +362,25 @@ end
 - Handlers run in the request's scope, with its helpers and instance variables. `error` (with no arguments) is the
   exception being handled, also in `env["reprised.error"]`.
 
-**Statuses:** an exception answers 500, unless it's a `Reprised::Error` with an `http_status`:
+**Statuses:** an exception answers 500, unless its class (or a superclass) declares a status with `error`, or it's a
+`Reprised::Error` with an `http_status`:
 
 ```ruby
+error(Movie::Locked, status: 403)                          # answered by error(403)
+error(Movie::Hidden, status: 404) { erb :"errors/hidden" }
+error(Maintenance, status: 503, log: false) { erb :"errors/maintenance" }
+
 class Forbidden < Reprised::Error
   def http_status = 403
 end
 ```
+
+A declared status is set before any handler runs, so a handler that returns nil, or no block at all, leaves the
+response to that status's handler, and `dump_errors` leaves out an exception whose status isn't a server error. `log:
+false` makes a server error an expected one: it isn't logged, and the exception page doesn't show it. The controller
+that answered's declarations come first, then the app's, and a `Reprised::Error`'s own status is only overridden by a
+declaration for `Reprised::Error` or one of its subclasses. Only a `Reprised::Error`'s message is written out as a 400's
+or 404's default body.
 
 Reprised raises `Reprised::NotFound` (404), `Reprised::BadRequest` (400), `Reprised::Timeout` (503), and
 `Reprised::ForgedRequest`'s two kinds (403, [CSRF protection](#csrf-protection)). With the
@@ -379,7 +391,7 @@ Reprised raises `Reprised::NotFound` (404), `Reprised::BadRequest` (400), `Repri
 - `raise_errors` (on in the test environment): an exception no handler answers is raised rather than answered with a
   500, so tests see it.
 - `dump_errors` (on outside the test environment): a 5xx's exception is logged to `env["rack.errors"]`. Override
-  `self.dump_errors!(exception, env)` on the app to log elsewhere, or to skip expected ones.
+  `self.dump_errors!(exception, env)` on the app to log elsewhere. (Declare expected ones with `log: false`.)
 - `x_cascade` (on): a 404 has `x-cascade: pass`, so `Rack::Cascade` can try another app.
 
 **The exception page:** in development (`show_exceptions`, on there), a 5xx's exception gets Reprised's exception

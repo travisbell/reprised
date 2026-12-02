@@ -413,13 +413,16 @@ module Reprised
     def handle_exception!(boom)
       env["reprised.error"] = boom
       env["sinatra.error"] = boom if @runtime.sinatra_env
-      http_status = boom.http_status if boom.is_a?(Error) && boom.respond_to?(:http_status)
-      http_status = boom.code if boom.is_a?(Error) && http_status.nil? && @runtime.use_code && boom.respond_to?(:code)
+      declared = declared_error_status(boom.class)
+      http_status = declared&.status
+      http_status ||= boom.http_status if boom.is_a?(Error) && boom.respond_to?(:http_status)
+      http_status ||= boom.code if boom.is_a?(Error) && @runtime.use_code && boom.respond_to?(:code)
       scope.status(http_status&.between?(400, 599) ? http_status : 500)
+      expected = declared && !declared.log
 
       if scope.server_error?
-        dump_errors!(boom) if @runtime.dump_errors
-        if @runtime.show_exceptions == true && (page = exception_page(boom))
+        dump_errors!(boom) if @runtime.dump_errors && !expected
+        if @runtime.show_exceptions == true && !expected && (page = exception_page(boom))
           return page
         end
       elsif scope.not_found?
@@ -432,7 +435,8 @@ module Reprised
       end
 
       if scope.not_found? || scope.bad_request?
-        if boom.message && boom.message != boom.class.name
+        # Only Reprised's own messages are written out: another exception's may say more than a client should see.
+        if boom.is_a?(Error) && boom.message && boom.message != boom.class.name
           scope.body(Rack::Utils.escape_html(boom.message))
         else
           scope.content_type("text/html")
@@ -441,12 +445,27 @@ module Reprised
       end
 
       return unless scope.server_error?
-      if @runtime.show_exceptions == :after_handler && (page = exception_page(boom))
+      if @runtime.show_exceptions == :after_handler && !expected && (page = exception_page(boom))
         return page
       end
       raise boom if @runtime.raise_errors
 
       error_block!(Exception, boom)
+    end
+
+    # What `error(..., status:, log:)` declared for +klass+ or its nearest superclass: the scope's controller's, then
+    # the app's. A Reprised::Error's own status is only overridden by a declaration for Reprised::Error or below, not
+    # by one for StandardError.
+    def declared_error_status(klass)
+      controller = scope.class
+      controller = nil if controller.equal?(@app)
+      stop = klass <= Error ? StandardError : Object
+      until klass.nil? || klass.equal?(stop)
+        declared = controller&.error_status(klass) || @app.error_status(klass)
+        return declared if declared
+
+        klass = klass.superclass
+      end
     end
 
     # Runs the error handler for +key+ (an exception class, walking up to its superclasses, or a status): the scope's

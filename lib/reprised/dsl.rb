@@ -29,6 +29,7 @@ module Reprised
     def self.extended(base)
       base.instance_variable_set(:@definitions, { routes: [], before: [], after: [] })
       base.instance_variable_set(:@errors, {})
+      base.instance_variable_set(:@error_statuses, {})
       base.instance_variable_set(:@conditions, {})
       base.instance_variable_set(:@pending_conditions, [])
       base.instance_variable_set(:@guards, {})
@@ -120,9 +121,21 @@ module Reprised
 
     # Handles exceptions of the given classes, responses with the given statuses (or ranges of them), or, with no
     # arguments, any exception. The block may take the exception.
-    def error(*keys, &block)
+    #
+    # For exception classes, `status:` is the status they and their subclasses answer with rather than 500, set before
+    # any handler runs. So a handler that returns nil (or no block at all) leaves the response to that status's
+    # handler, and dump_errors! leaves out the ones that aren't server errors. `log: false` makes a server error an
+    # expected one (a maintenance page's 503): dump_errors! leaves it out, and the exception page doesn't show it.
+    #
+    #   error(MissingPrivilege, status: 401)                        # answered by error(401)
+    #   error(Maintenance, status: 503, log: false) { erb :maintenance }
+    def error(*keys, status: nil, log: true, &block)
       ensure_definable!
       keys = keys.flat_map { Array(it) }
+      if status || !log
+        declare_error_status(keys, status, log)
+        return unless block
+      end
       keys << Exception if keys.empty?
       keys << NotFound if keys.include?(404)
       action = compile_method("ERROR #{keys.join(", ")}", block)
@@ -131,6 +144,10 @@ module Reprised
 
     def not_found(&) = error(404, &)
     def errors = @errors
+    def error_statuses = @error_statuses
+
+    # What `error(..., status:, log:)` declared here for +klass+ itself.
+    def error_status(klass) = @error_statuses[klass]
 
     # -- Conditions -----------------------------------------------------------------------------------------------
 
@@ -452,6 +469,18 @@ module Reprised
         action: compile_method("#{type.upcase} #{path || "*"}", block), owner: self, source_location: block.source_location,
         overlap: !overlap.nil?
       )
+    end
+
+    def declare_error_status(keys, status, log)
+      unless !keys.empty? && keys.all? { it.is_a?(Class) && it <= Exception }
+        raise ArgumentError, "error's status: and log: are for exception classes, not #{keys.inspect}"
+      end
+      unless status.nil? || (status.is_a?(Integer) && status.between?(400, 599))
+        raise ArgumentError, "error's status: takes 400-599, not #{status.inspect}"
+      end
+
+      declared = ErrorStatus.new(status:, log: log ? true : false)
+      keys.each { @error_statuses[it] = declared }
     end
 
     # Compiles a block into an UnboundMethod, so it runs as a real method of the request scope, which is faster than

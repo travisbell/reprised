@@ -225,6 +225,11 @@ module Reprised
         [].freeze
       end
 
+      # What `error(..., status:, log:)` declared for +klass+ itself, here or in a parent app.
+      def error_status(klass)
+        @error_statuses[klass] || (superclass.error_status(klass) if superclass < App)
+      end
+
       private
 
       def compile_target = helpers_module

@@ -143,4 +143,82 @@ RSpec.describe "Error handling" do
 
     expect(body).to eq("parent")
   end
+
+  it "answers an exception, and its subclasses, with the status its error declares, before any handler runs" do
+    error_class = not_allowed
+    subclass = not_allowed_here
+    mock_app do
+      error(error_class, status: 403) { "declared #{status}" if params[:own] }
+      error(403) { "the 403 page" }
+      get("/") { raise subclass }
+    end
+
+    get "/", own: "1"
+    expect([status, body]).to eq([403, "declared 403"])
+
+    get "/"
+    expect([status, body]).to eq([403, "the 403 page"])
+  end
+
+  it "leaves a declared client error, and a server error declared with log: false, out of dump_errors!" do
+    logged = []
+    client_error = not_allowed
+    expected = Class.new(StandardError)
+    mock_app do
+      set :raise_errors, false
+      set :dump_errors, true
+      define_singleton_method(:dump_errors!) { |boom, _env| logged << boom.class }
+      error(client_error, status: 400)
+      error(expected, status: 503, log: false) { "down for maintenance" }
+      get("/client") { raise client_error }
+      get("/expected") { raise expected }
+      get("/unexpected") { raise ArgumentError }
+    end
+
+    get "/client"
+    expect([status, body]).to eq([400, "<h1>Bad Request</h1>"])
+    get "/expected"
+    expect([status, body]).to eq([503, "down for maintenance"])
+    get "/unexpected"
+    expect(logged).to eq([ArgumentError])
+  end
+
+  it "takes a status declared by the controller that answered, then the app's" do
+    error_class = not_allowed
+    controller = Class.new(Reprised::Controller) do
+      error(error_class, status: 409)
+      get("/mine") { raise error_class }
+    end
+    mock_app do
+      error(error_class, status: 422)
+      error(400..499) { "status #{status}" }
+      mount controller
+      get("/app") { raise error_class }
+    end
+
+    get "/mine"
+    expect(body).to eq("status 409")
+
+    get "/app"
+    expect(body).to eq("status 422")
+  end
+
+  it "keeps a Reprised error's own status from a declaration for StandardError" do
+    mock_app do
+      error(StandardError, status: 422)
+      get("/") { raise Reprised::NotFound }
+      get("/app") { raise ArgumentError }
+    end
+
+    get "/"
+    expect(status).to eq(404)
+
+    get "/app"
+    expect(status).to eq(422)
+  end
+
+  it "only declares statuses for exception classes" do
+    expect { mock_app { error(404, status: 410) } }.to raise_error(ArgumentError, /exception classes/)
+    expect { mock_app { error(StandardError, status: 302) } }.to raise_error(ArgumentError, /400-599/)
+  end
 end

@@ -48,6 +48,10 @@ module Reprised
   # An error handler, for an exception class or a status code.
   ErrorHandler = Data.define(:key, :action, :owner, :source_location)
 
+  # What `error(SomeError, status: 403, log: false)` declared for an exception class: the status it answers with (nil
+  # for 500), and whether a server error is logged.
+  ErrorStatus = Data.define(:status, :log)
+
   # A condition a route or filter needs: a compiled method and the arguments it was given (provides: "json" gives
   # the provides condition its media types), passed only if its block takes any. Met unless the method returns false.
   Condition = Data.define(:name, :check, :args) do

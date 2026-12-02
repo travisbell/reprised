@@ -108,7 +108,7 @@ RSpec.describe "Reprised::App.ractorize!" do
       get("/secret", admin: 2) { "secret" }
       get("/staff", staff: 2) { "staff" }
       post("/form") { "posted #{params["name"]}" }
-      error(ArgumentError) { "handled #{env["reprised.error"].message}" }
+      error(ArgumentError, status: 422) { "handled #{env["reprised.error"].message}" }
       not_found { "nothing here" }
       mount controller
     end
@@ -130,7 +130,7 @@ RSpec.describe "Reprised::App.ractorize!" do
       [200, html, "hello"], [200, html, "movie 550 1"], [200, html, "file a b/c.txt"],
       [200, "application/json", %({"ok":true,"list":[1,2]})], [302, html, ""], [401, html, "no"],
       [200, html, "<h1>Fight Club</h1>\n"], [200, html, "<p>Fight Club (1999)</p>\n"], [200, html, "<b>2</b>"],
-      [500, html, "handled boom"], [404, html, "nothing here"], [200, html, "2"], [200, "application/json", "json!"],
+      [422, html, "handled boom"], [404, html, "nothing here"], [200, html, "2"], [200, "application/json", "json!"],
       [200, html, "secret"], [404, html, "nothing here"], [200, html, "staff"], [403, html, "staff only"],
       [200, html, "posted Tyler"], [200, html, "controller 7 X"],
       [200, html, ""]
