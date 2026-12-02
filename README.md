@@ -142,8 +142,8 @@ list `:head` too.
 get "/movie/:id", provides: :json, timeout: 5 do ... end
 ```
 
-`route_defaults` gives every route a class defines the same options, unless a route gives its own. It comes before the
-routes:
+`route_defaults` gives every route a class defines the same options, unless a route gives its own (nil leaves one
+out). It comes before the routes:
 
 ```ruby
 class SettingsController < Reprised::Controller
@@ -151,6 +151,7 @@ class SettingsController < Reprised::Controller
 
   get "/settings/profile" do ... end
   get "/settings/api/stats", privilege: :moderator do ... end
+  get "/settings/help", privilege: nil do ... end # nil leaves the default out
 end
 ```
 

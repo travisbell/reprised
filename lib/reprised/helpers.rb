@@ -206,12 +206,7 @@ module Reprised
     # Encodes +object+ as JSON with the json_encoder setting and sets the content type, as sinatra-contrib's json.
     def json(object, options = NO_PARAMS)
       content_type(options[:content_type] || settings.json_content_type)
-      encoder = options[:json_encoder] || settings.json_encoder
-      return encoder.encode(object) if encoder.respond_to?(:encode)
-      return encoder.generate(object) if encoder.respond_to?(:generate)
-      raise ArgumentError, "#{encoder} does not respond to #generate nor #encode" unless encoder.is_a?(Symbol)
-
-      object.__send__(encoder)
+      encode_json(object, options[:json_encoder])
     end
 
     # What a `format: :json` route halts with as one argument, its Hash or Array body encoded. An Array with a status
@@ -230,13 +225,14 @@ module Reprised
       end
     end
 
-    # +object+ encoded with the json_encoder setting, without setting the content type: a `format: :json` route's
-    # provides: set it when the route matched.
-    private def encode_json(object)
-      encoder = settings.json_encoder
+    # +object+ encoded with +encoder+ (the json_encoder setting by default), without setting the content type: a
+    # `format: :json` route's provides: set it when the route matched. An encoder is anything with #encode or
+    # #generate, or the name of a method to call on +object+.
+    private def encode_json(object, encoder = nil)
+      encoder ||= settings.json_encoder
       return object.__send__(encoder) if encoder.is_a?(Symbol)
-      return encoder.generate(object) if encoder.respond_to?(:generate)
       return encoder.encode(object) if encoder.respond_to?(:encode)
+      return encoder.generate(object) if encoder.respond_to?(:generate)
 
       raise ArgumentError, "#{encoder} does not respond to #generate nor #encode"
     end

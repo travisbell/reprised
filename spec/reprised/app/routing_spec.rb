@@ -291,6 +291,20 @@ RSpec.describe "Routing" do
       expect(app.routes.first.options).to eq(level: 1)
     end
 
+    it "leaves out a default a route gives as nil" do
+      mock_app do
+        guard(:level) { |minimum| halt(401) if params[:level].to_i < minimum }
+        route_defaults level: 2
+        get("/admin") { "admin" }
+        get("/help", level: nil) { "help" }
+      end
+
+      get "/admin"
+      expect(status).to eq(401)
+      get "/help"
+      expect(body).to eq("help")
+    end
+
     it "takes route options Reprised handles itself" do
       mock_app do
         route_defaults csrf: false

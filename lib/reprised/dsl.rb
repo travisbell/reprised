@@ -57,8 +57,9 @@ module Reprised
       verbs.each { |verb| Array(paths).each { |path| add_route(verb.to_s.upcase, path, options, block) } }
     end
 
-    # Options every route defined here takes, unless the route gives its own: `route_defaults privilege: :user` in a
-    # controller whose pages all need an account. It comes before the routes, so none are defined without them.
+    # Options every route defined here takes, unless the route gives its own (or nil, to leave one out):
+    # `route_defaults privilege: :user` in a controller whose pages all need an account. It comes before the routes, so
+    # none are defined without them.
     def route_defaults(**options)
       ensure_definable!
       if definitions(:routes).any?(Route)
@@ -409,7 +410,8 @@ module Reprised
       ensure_definable!
       raise ArgumentError, "#{verb} #{path} needs a block" unless block
 
-      options = @route_defaults.merge(options)
+      # An option given as nil isn't given, so a route can leave out one of route_defaults' (`flag: nil`).
+      options = @route_defaults.merge(options).compact
       timeout = options.delete(:timeout)
       csrf = options.delete(:csrf)
       raise ArgumentError, "csrf: takes false or :token, not #{csrf.inspect}" unless CSRF::ROUTE_OPTIONS.include?(csrf)
