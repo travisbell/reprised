@@ -188,7 +188,7 @@ module Reprised
     end
 
     # The env apart from the headers (shown already), with secrets masked: the session and cookies, and sensitive params
-    # in the query string and the parsed params.
+    # in the query string, the form body, and the parsed params.
     def rack_env
       env.reject { |key, _| key.start_with?("HTTP_") }.sort_by(&:first).map do |key, value|
         [key, key.match?(SENSITIVE) ? "[masked]" : inspect_value(masked_value(key, value))]
@@ -267,8 +267,16 @@ module Reprised
 
     def masked_value(key, value)
       if value.is_a?(Hash) then masked(value)
-      elsif value.is_a?(String) && key.match?(/QUERY_STRING|REQUEST_URI|query_string/) then masked_query(value)
+      elsif value.is_a?(String) && key.match?(/QUERY_STRING|REQUEST_URI|query_string|form_vars/) then masked_query(value)
+      elsif value.is_a?(Array) && key.end_with?("_pairs") then masked_pairs(value)
       else value
+      end
+    end
+
+    # Rack's parsed [name, value] pairs (as in rack.request.form_pairs), with sensitive values masked.
+    def masked_pairs(pairs)
+      pairs.map do |pair|
+        pair.is_a?(Array) && pair.first.to_s.match?(SENSITIVE) ? [pair.first, "[masked]"] : pair
       end
     end
   end

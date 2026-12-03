@@ -78,14 +78,15 @@ RSpec.describe "Helpers" do
     it "keeps a path that starts with slashes or backslashes on this site, absolute or not" do
       mock_app { get("/go") { redirect params[:to] } }
       locations = -> do
-        ["//elsewhere.example/x", "/\\elsewhere.example", "\\\\elsewhere.example", "///elsewhere.example"].map do |to|
+        ["//elsewhere.example/x", "/\\elsewhere.example", "\\\\elsewhere.example", "///elsewhere.example",
+         "/\t/elsewhere.example", "\t//elsewhere.example", "/\r\n\\elsewhere.example"].map do |to|
           get("/go", to:) && response_headers["location"]
         end
       end
 
       expect(locations.()).to all(start_with("http://example.org/"))
       @app.set(:absolute_redirects, false)
-      expect(locations.()).to eq(["/elsewhere.example/x", "/elsewhere.example", "/elsewhere.example", "/elsewhere.example"])
+      expect(locations.()).to eq(["/elsewhere.example/x"] + ["/elsewhere.example"] * 6)
     end
   end
 

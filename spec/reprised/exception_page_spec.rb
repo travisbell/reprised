@@ -145,6 +145,16 @@ RSpec.describe "The exception page" do
     expect(body).to include("&quot;q&quot;: &quot;fight&quot;")
   end
 
+  it "masks secrets in the form body" do
+    movie_app { post("/movie/:id") { raise KeyError, "no poster" } }
+
+    # Built inline, so it isn't a local variable the route's block (and so the page) can see.
+    post "/movie/550", { password: %w[hunter 2].join, user: "bob" }, { "HTTP_ACCEPT" => "text/html" }
+
+    expect(body).to include("rack.request.form_vars", "rack.request.form_pairs", "bob")
+    expect(body).not_to include(%w[hunter 2].join)
+  end
+
   it "links frames to the editor" do
     movie_app(editor: :vscode)
 
